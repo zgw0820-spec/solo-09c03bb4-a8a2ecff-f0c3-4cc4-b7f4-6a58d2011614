@@ -1,0 +1,14 @@
+.git
+.gitignore
+.runtime-data
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+tests
+scripts
+README.md
+*.tar.gz
+*.tmp

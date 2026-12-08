@@ -1,0 +1,31 @@
+services:
+  migration-page:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rootless-volume-migration:latest
+    container_name: rootless-volume-migration
+    restart: unless-stopped
+    ports:
+      # Bind to loopback by default; set MIGRATION_PORT=8080 and change the
+      # host binding below if you need LAN access (prefer a reverse proxy).
+      - "127.0.0.1:${MIGRATION_PORT:-8080}:8000"
+    environment:
+      MIGRATE_DATA_DIR: /data
+      TZ: Asia/Shanghai
+    volumes:
+      - migrate-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); sys.exit(0 if r.status==200 else 1)"
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
+
+volumes:
+  migrate-data:
+    name: rootless-volume-migration-data

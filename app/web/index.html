@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rootless 卷权限迁移 · PAX 身份换算</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #1c2434;
+    --muted: #5d6b85;
+    --line: #e2e7f0;
+    --brand: #2f5fe0;
+    --brand-dark: #1f47b8;
+    --brand-soft: #eaf0fe;
+    --ok: #127a4d;
+    --ok-soft: #e4f6ec;
+    --err: #c0392b;
+    --err-soft: #fdecea;
+    --warn: #9a6b00;
+    --warn-soft: #fff5dc;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    line-height: 1.6;
+  }
+  header.hero {
+    background: linear-gradient(135deg, #1f3fa8 0%, #2f5fe0 55%, #4b7df0 100%);
+    color: #fff; padding: 34px 24px 30px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header.hero h1 { margin: 0 0 8px; font-size: 26px; letter-spacing: .5px; }
+  header.hero p { margin: 4px 0; color: #dbe5ff; font-size: 14.5px; max-width: 880px; }
+  .chain {
+    margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    font-family: var(--mono); font-size: 12.5px;
+  }
+  .chain span.chip {
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28);
+    padding: 4px 10px; border-radius: 999px;
+  }
+  .chain b { font-weight: 700; }
+  main { padding: 26px 0 60px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+  @media (min-width: 920px) { .grid.two { grid-template-columns: 1.15fr .85fr; align-items: start; } }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 22px 22px 20px; box-shadow: 0 1px 3px rgba(20,35,80,.05);
+  }
+  .card h2 { margin: 0 0 4px; font-size: 18px; }
+  .card .sub { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; }
+  .step-no {
+    display: inline-flex; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--brand); color: #fff; font-size: 13px; font-weight: 700;
+    align-items: center; justify-content: center; margin-right: 8px; vertical-align: 2px;
+  }
+  label.field { display: block; margin: 14px 0; }
+  label.field > .lab { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+  label.field > .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+  input[type=file] {
+    width: 100%; font-size: 13px; color: var(--muted);
+    border: 1px dashed #b9c4dc; border-radius: 10px; padding: 10px; background: #fafbfe;
+  }
+  input[type=file]::file-selector-button {
+    margin-right: 12px; border: 0; border-radius: 8px; padding: 7px 14px;
+    background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; cursor: pointer;
+  }
+  input[type=file]::file-selector-button:hover { background: #d8e4fd; }
+  .map-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 640px) { .map-grid { grid-template-columns: 1fr; } }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .fmt-box {
+    background: #0f1b3d; color: #cdd9ff; border-radius: 10px; padding: 12px 14px;
+    font-family: var(--mono); font-size: 12.5px; overflow-x: auto; margin: 6px 0 2px;
+    white-space: pre;
+  }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    border: 0; border-radius: 10px; padding: 11px 20px; font-size: 14.5px; font-weight: 700;
+    cursor: pointer; text-decoration: none; transition: transform .04s ease, background .15s;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--brand); color: #fff; width: 100%; }
+  .btn-primary:hover { background: var(--brand-dark); }
+  .btn-primary:disabled { background: #9db1e6; cursor: not-allowed; }
+  .btn-ghost {
+    background: var(--brand-soft); color: var(--brand-dark); border: 1px solid #cddcfa;
+  }
+  .btn-ghost:hover { background: #dce8fd; }
+  .btn-ok { background: var(--ok-soft); color: var(--ok); border: 1px solid #bfe6d2; }
+  .btn-ok:hover { background: #d6f1e3; }
+  .btn-sm { padding: 7px 12px; font-size: 13px; border-radius: 8px; }
+  .sample-row { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .sample-row .btn { width: 100%; }
+  .note { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+  .panel { margin-top: 18px; border-radius: 12px; padding: 16px 18px; border: 1px solid var(--line); display: none; }
+  .panel.show { display: block; }
+  .panel.running { background: #f7f9ff; border-color: #cddcfa; }
+  .panel.success { background: var(--ok-soft); border-color: #bfe6d2; }
+  .panel.failed { background: var(--err-soft); border-color: #f3c4be; }
+  .badge {
+    display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 10px;
+    border-radius: 999px; vertical-align: middle;
+  }
+  .badge.queued { background: #e8ebf3; color: #46536e; }
+  .badge.running { background: var(--brand-soft); color: var(--brand-dark); }
+  .badge.succeeded { background: #cdeedd; color: var(--ok); }
+  .badge.failed { background: #f8d7d2; color: var(--err); }
+  .progress-track { height: 10px; background: #e3e9f6; border-radius: 999px; overflow: hidden; margin: 12px 0 8px; }
+  .progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, #2f5fe0, #5b8cff); transition: width .25s ease; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; font-size: 13.5px; margin-top: 8px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-all; }
+  .current-path {
+    font-family: var(--mono); font-size: 12.5px; background: rgba(255,255,255,.7);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 8px;
+    word-break: break-all; max-height: 56px; overflow: auto;
+  }
+  .err-title { color: var(--err); font-weight: 800; font-size: 15.5px; margin: 0 0 6px; }
+  .err-msg { font-size: 14px; margin: 0 0 10px; }
+  table.history { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  table.history th, table.history td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.history th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  table.history td.mono, table.history .mono { font-family: var(--mono); font-size: 12px; }
+  .tag-latest { background: var(--ok); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-left: 6px; }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13.5px; padding: 14px 4px; }
+  .detail-item {
+    background: #fff; border: 1px solid #f0c9c4; border-left: 4px solid var(--err);
+    border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 13px;
+  }
+  .detail-item .path { font-family: var(--mono); font-weight: 700; word-break: break-all; }
+  .detail-item .num { font-family: var(--mono); font-weight: 800; color: var(--err); font-size: 15px; }
+  .detail-item .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .download-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .usage { font-size: 13.5px; }
+  .usage pre {
+    background: #0f1b3d; color: #cdd9ff; border-radius: 10px; padding: 14px;
+    overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+  }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pill { font-size: 12px; background: #f0f3fa; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; padding: 10px 0 40px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+    background: #1c2434; color: #fff; padding: 10px 18px; border-radius: 10px;
+    font-size: 13.5px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 50;
+    max-width: 90vw;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.45);
+    border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  a.link { color: var(--brand-dark); }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <h1>Rootless 容器卷权限迁移页</h1>
+    <p>把旧机 GNU tar 打出的 PAX 格式 <code>tar.gz</code> 连同两端的 <code>uid_map</code> / <code>gid_map</code> 上传，
+       按「旧机外层编号 → 容器内身份 → 新机外层编号」换算文件属主、属组，以及 PAX 访问 ACL / 默认 ACL 中的数字用户与组。</p>
+    <div class="chain">
+      <span class="chip">归档内数字编号 <b>= 旧机外层 ID</b></span>
+      <span>→ 旧 map 反查 →</span>
+      <span class="chip">容器内身份（ pivot ）</span>
+      <span>→ 新 map 正查 →</span>
+      <span class="chip">输出包 <b>= 新机外层 ID</b></span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="grid two">
+    <section class="card">
+      <h2><span class="step-no">1</span>上传归档与四份映射</h2>
+      <p class="sub">归档只含普通文件和目录；转换全程流式分块复制，大文件内存有界。地图文件为 <code>/proc/&lt;pid&gt;/uid_map</code> 三列格式。</p>
+
+      <form id="upload-form">
+        <label class="field">
+          <span class="lab">旧机 PAX tar.gz 归档 <span class="hint">（GNU tar --format=pax，建议带 --acls）</span></span>
+          <input type="file" id="archive" name="archive" accept=".tar.gz,.tgz,application/gzip" required>
+        </label>
+
+        <div class="map-grid">
+          <label class="field">
+            <span class="lab">旧机 uid_map</span>
+            <input type="file" id="old_uid_map" name="old_uid_map" accept=".map,.txt,text/plain" required>
+          </label>
+          <label class="field">
+            <span class="lab">旧机 gid_map</span>
+            <input type="file" id="old_gid_map" name="old_gid_map" accept=".map,.txt,text/plain" required>
+          </label>
+          <label class="field">
+            <span class="lab">新机 uid_map</span>
+            <input type="file" id="new_uid_map" name="new_uid_map" accept=".map,.txt,text/plain" required>
+          </label>
+          <label class="field">
+            <span class="lab">新机 gid_map</span>
+            <input type="file" id="new_gid_map" name="new_gid_map" accept=".map,.txt,text/plain" required>
+          </label>
+        </div>
+
+        <div class="fmt-box"># 每行：容器内起始  宿主机外层起始  长度；# 开头为注释
+0 100000 65536</div>
+
+        <label class="field" style="margin-top:14px">
+          <span class="lab">归档内数字编号所在空间</span>
+          <select id="id-space"
+            style="width:100%;font-size:13.5px;padding:9px 10px;border:1px solid #b9c4dc;border-radius:10px;background:#fafbfe;color:var(--ink)">
+            <option value="old_outer" selected>旧机宿主机外层编号（默认）：tar 在旧机宿主侧对卷目录打包，经 旧map→容器内→新map 两跳换算</option>
+            <option value="inner">容器内编号：tar 在旧容器 / user namespace 内打包，直接经新机 map 换算到新机外层（旧 map 仅存档）</option>
+          </select>
+          <span class="hint">绝大多数「在旧机上用 GNU tar 打包卷目录」的场景保持默认即可。</span>
+        </label>
+
+        <div style="margin-top:16px">
+          <button class="btn btn-primary" id="submit-btn" type="submit">开始整包转换</button>
+        </div>
+        <p class="note">转换在后台任务中进行；整包转换并回读校验通过后，才会原子替换「最新包」下载文件。遇到无法映射的身份会整体拒绝，并指出路径与编号，上一份包仍可下载。</p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2><span class="step-no">2</span>没有归档？先试样例</h2>
+      <p class="sub">样例由本服务按 GNU tar 的 PAX/ACL 形态生成，地图两端偏移不同，可直接验证换算链路与下载。</p>
+      <div class="sample-row">
+        <button class="btn btn-ok" id="sample-success-btn" type="button">▶ 生成成功样例并试转（含 ACL / 长路径 / 2 MiB 文件）</button>
+        <button class="btn btn-ghost" id="sample-reject-btn" type="button">✕ 生成拒绝样例（含无法映射的 ACL 编号 999999）</button>
+      </div>
+      <div class="pill-row">
+        <span class="pill">成功样例：100000→200000</span>
+        <span class="pill">ACL 100001→200001</span>
+        <span class="pill">GID 100002→300002</span>
+        <span class="pill">拒绝样例：999999 无映射</span>
+      </div>
+      <p class="note">建议顺序：先点「成功样例」，再点「拒绝样例」，然后在下方历史里确认最新包仍是成功结果、旧包始终可取。</p>
+
+      <div id="job-panel" class="panel" aria-live="polite">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <strong id="job-title">任务</strong>
+          <span id="job-badge" class="badge queued">排队中</span>
+          <span class="muted mono" id="job-id"></span>
+        </div>
+        <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+        <div class="mono muted" id="progress-text" style="font-size:12.5px">0%</div>
+        <div class="current-path" id="current-path" hidden></div>
+        <dl class="kv" id="job-kv"></dl>
+
+        <div id="result-box" style="display:none">
+          <div class="download-row">
+            <a class="btn btn-ok btn-sm" id="dl-latest" href="/download/latest" download>⬇ 下载最新整包 latest.tar.gz</a>
+            <a class="btn btn-primary btn-sm" id="dl-job" href="#" download>⬇ 下载本任务整包</a>
+          </div>
+          <p class="note" id="result-note"></p>
+        </div>
+
+        <div id="error-box" style="display:none">
+          <p class="err-title" id="err-code"></p>
+          <p class="err-msg" id="err-message"></p>
+          <div id="err-details"></div>
+          <p class="note">本次任务未发布任何文件；<a class="link" href="/download/latest" target="_blank">上一份成功包</a> 仍可正常下载（若尚无成功包则为 404）。</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:20px">
+    <h2>已发布的迁移包</h2>
+    <p class="sub">每个成功任务都保留独立的 <code>&lt;job_id&gt;.tar.gz</code>；<code>latest.tar.gz</code> 只在新包整包就绪后原子替换。</p>
+    <div style="overflow-x:auto">
+      <table class="history">
+        <thead>
+          <tr><th>发布时间</th><th>来源</th><th>大小</th><th>成员/ACL</th><th>任务</th><th>下载</th></tr>
+        </thead>
+        <tbody id="packages-body">
+          <tr><td colspan="6" class="empty">还没有成功转换的包。上传归档或点击上方成功样例。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card usage" style="margin-top:20px">
+    <h2>下载后如何还原到新宿主机的 rootless 卷</h2>
+    <p class="sub">输出包中的数字属主/属组与 ACL 编号已经是<b>新机外层 ID</b>（即新宿主机文件系统上卷目录的实际属主空间）。在新宿主机上把包还原进对应 rootless 卷的 <code>_data</code> 目录即可，新容器的 uid_map/gid_map 会把它们呈现为原来的容器内身份。</p>
+    <pre># 例：Podman rootless 命名卷 myapp-data
+VOL_DIR="$HOME/.local/share/containers/storage/volumes/myapp-data/_data"
+sudo mkdir -p "$VOL_DIR"
+sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C "$VOL_DIR"
+
+# 若新卷由 rootless 运行时管理，也可在其 user namespace 内还原：
+# podman unshare tar --numeric-owner --acls -xzf rootless-volume-migrated.tar.gz -C "$VOL_DIR"</pre>
+    <p class="note">说明：本工具只换算数字身份，不解析 /etc/passwd 名称；归档中的权限位（mode）、时间戳、内容与其余 PAX 记录原样保留。仅支持普通文件与目录；符号链接、设备节点、FIFO、稀疏文件等会被明确拒绝。</p>
+  </section>
+</main>
+
+<footer>Rootless Volume Migration Page · FastAPI + 流式 PAX 重写 · Docker Compose 部署</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const pollTimers = new Map();
+  let activeJobId = null;
+  let activePoll = null;
+  let pollGeneration = 0;
+
+  const FIELD_LABELS = {
+    uid: "数字属主 uid",
+    gid: "数字属组 gid",
+    "SCHILY.acl.access": "PAX 访问 ACL（SCHILY.acl.access）",
+    "SCHILY.acl.default": "PAX 默认 ACL（SCHILY.acl.default）",
+  };
+
+  function toast(msg, ms) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => t.classList.remove("show"), ms || 3200);
+  }
+
+  function fmtBytes(n) {
+    if (n == null) return "—";
+    if (n < 1024) return n + " B";
+    const units = ["KiB", "MiB", "GiB", "TiB"];
+    let v = n / 1024, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2) + " " + units[i];
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return "—";
+    const d = new Date(ts * 1000);
+    const p = (x) => String(x).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+      " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function setBusy(busy) {
+    $("submit-btn").disabled = busy;
+    $("sample-success-btn").disabled = busy;
+    $("sample-reject-btn").disabled = busy;
+    $("submit-btn").innerHTML = busy
+      ? '<span class="spin"></span> 转换进行中…'
+      : "开始整包转换";
+  }
+
+  function showPanel(kind) {
+    const panel = $("job-panel");
+    panel.classList.remove("running", "success", "failed", "show");
+    panel.classList.add("show", kind);
+  }
+
+  function renderJob(job) {
+    const badge = $("job-badge");
+    badge.textContent = { queued: "排队中", running: "转换中", succeeded: "成功", failed: "已拒绝/失败" }[job.status] || job.status;
+    badge.className = "badge " + job.status;
+    $("job-id").textContent = job.job_id.slice(0, 12) + "…";
+    $("job-title").textContent =
+      (job.kind === "upload" ? "上传任务：" : "样例任务：") + job.source_filename;
+
+    const pct = Math.round((job.progress || 0) * 100);
+    $("progress-bar").style.width = pct + "%";
+    $("progress-text").textContent = job.status === "succeeded" ? "100% · 已完成" : pct + "%";
+
+    const cp = $("current-path");
+    if (job.current && job.status === "running") {
+      cp.hidden = false;
+      cp.textContent = "正在处理：" + job.current;
+    } else if (job.status === "queued") {
+      cp.hidden = true;
+    } else {
+      cp.hidden = true;
+    }
+
+    const s = job.stats || {};
+    $("job-kv").innerHTML =
+      "<dt>已处理成员</dt><dd>" + (s.members || 0) + "（目录 " + (s.directories || 0) +
+        " / 普通文件 " + (s.files || 0) + "）</dd>" +
+      "<dt>已复制载荷</dt><dd>" + fmtBytes(s.bytes_copied) + "</dd>" +
+      "<dt>创建时间</dt><dd>" + fmtTime(job.created_at) + "</dd>";
+
+    if (job.status === "succeeded" && job.result) {
+      $("result-box").style.display = "block";
+      $("error-box").style.display = "none";
+      $("dl-latest").href = job.result.latest_url;
+      $("dl-job").href = job.result.download_url;
+      $("dl-job").setAttribute("download", job.result.download_filename || "");
+      $("result-note").innerHTML =
+        "整包已通过回读校验并原子发布。输出大小 <b>" + fmtBytes(job.result.size) +
+        "</b>，ACL 数字条目换算 <b>" + ((job.result.stats || {}).acl_ids_remapped || 0) +
+        "</b> 个。<code>latest.tar.gz</code> 已替换为本包；本任务独立包仍保留。";
+      setBusy(false);
+      loadPackages();
+    } else if (job.status === "failed") {
+      $("result-box").style.display = "none";
+      $("error-box").style.display = "block";
+      const err = job.error || {};
+      $("err-code").textContent = "转换被拒绝：" + (err.code || "error");
+      $("err-message").textContent = err.message || "未知错误";
+      const details = err.details || [];
+      $("err-details").innerHTML = details.length
+        ? details.map((d) => {
+            const field = FIELD_LABELS[d.field] || d.field || "身份字段";
+            return '<div class="detail-item">' +
+              '<div class="path">' + escapeHtml(d.path || "（归档级）") + "</div>" +
+              '<div class="meta">位置：' + escapeHtml(field) +
+                (d.ace ? " · ACE <span class=\"mono\">" + escapeHtml(d.ace) + "</span>" : "") +
+                (d.type ? " · 类型 " + escapeHtml(d.type) : "") + "</div>" +
+              (d.identity != null
+                ? '<div>无法映射的数字编号：<span class="num">' + d.identity + "</span>" +
+                  ' <span class="meta">（地图：' + escapeHtml(d.map || "") +
+                  (d.stage ? "；阶段：" + escapeHtml(d.stage) : "") + "）</span></div>"
+                : "") +
+              (d.reason ? '<div class="meta">原因：' + escapeHtml(d.reason) + "</div>" : "") +
+              "</div>";
+          }).join("")
+        : '<div class="detail-item"><div class="meta">没有更细的结构化定位信息。</div></div>';
+      setBusy(false);
+      loadPackages();
+    } else {
+      $("result-box").style.display = "none";
+      $("error-box").style.display = "none";
+      setBusy(true);
+    }
+  }
+
+  function trackJob(jobId) {
+    const generation = ++pollGeneration;
+    activeJobId = jobId;
+    if (activePoll) clearTimeout(activePoll);
+    const tick = async () => {
+      if (generation !== pollGeneration) return;  // a newer job took over
+      try {
+        const resp = await fetch("/api/jobs/" + encodeURIComponent(jobId));
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const job = await resp.json();
+        if (generation !== pollGeneration) return;
+        renderJob(job);
+        if (job.status === "queued" || job.status === "running") {
+          activePoll = setTimeout(tick, 800);
+        } else {
+          activePoll = null;
+        }
+      } catch (e) {
+        if (generation !== pollGeneration) return;
+        toast("查询任务状态失败：" + e.message);
+        activePoll = setTimeout(tick, 2000);
+      }
+    };
+    tick();
+  }
+
+  async function loadPackages() {
+    try {
+      const resp = await fetch("/api/packages");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const body = $("packages-body");
+      const pkgs = data.packages || [];
+      if (!pkgs.length) {
+        body.innerHTML = '<tr><td colspan="6" class="empty">还没有成功转换的包。上传归档或点击上方成功样例。</td></tr>';
+        return;
+      }
+      body.innerHTML = pkgs.map((p) => {
+        const st = p.stats || {};
+        const isLatest = data.latest_job_id === p.job_id;
+        return "<tr>" +
+          "<td class='mono'>" + fmtTime(p.created_at) + "</td>" +
+          "<td>" + escapeHtml(p.source_filename || p.kind || "—") +
+            (isLatest ? '<span class="tag-latest">最新</span>' : "") + "</td>" +
+          "<td class='mono'>" + fmtBytes(p.size) + "</td>" +
+          "<td class='mono'>" + ((st.files || 0) + " 文件 / " + (st.directories || 0) +
+            " 目录 / ACL " + (st.acl_ids_remapped || 0)) + "</td>" +
+          "<td class='mono muted'>" + p.job_id.slice(0, 8) + "</td>" +
+          "<td><a class='btn btn-ghost btn-sm' href='" + p.download_url +
+            "' download='" + escapeHtml(p.download_filename || "") + "'>下载</a></td>" +
+          "</tr>";
+      }).join("");
+    } catch (e) { /* history is non-critical */ }
+  }
+
+  async function submitUpload(ev) {
+    ev.preventDefault();
+    const fields = ["archive", "old_uid_map", "old_gid_map", "new_uid_map", "new_gid_map"];
+    for (const id of fields) {
+      if (!$(id).files || !$(id).files.length) {
+        toast("请先选择：" + $(id).closest("label").querySelector(".lab").textContent.split("（")[0]);
+        return;
+      }
+    }
+    const fd = new FormData();
+    fd.append("archive", $("archive").files[0]);
+    fd.append("old_uid_map", $("old_uid_map").files[0]);
+    fd.append("old_gid_map", $("old_gid_map").files[0]);
+    fd.append("new_uid_map", $("new_uid_map").files[0]);
+    fd.append("new_gid_map", $("new_gid_map").files[0]);
+    fd.append("id_space", $("id-space").value);
+
+    showPanel("running");
+    $("job-title").textContent = "正在上传…";
+    $("job-badge").textContent = "上传中";
+    $("job-badge").className = "badge running";
+    setBusy(true);
+    try {
+      const resp = await fetch("/api/jobs", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw Object.assign(new Error(data.message || ("HTTP " + resp.status)), { data });
+      }
+      toast("任务已创建：" + data.job_id.slice(0, 8));
+      trackJob(data.job_id);
+      $("job-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      setBusy(false);
+      showPanel("failed");
+      $("err-code").textContent = "上传被拒绝";
+      $("err-message").textContent = e.message;
+      const details = (e.data && e.data.details) || [];
+      $("err-details").innerHTML = details.map((d) =>
+        '<div class="detail-item"><div class="path">' + escapeHtml(d.field || "请求") +
+        "</div><div class=\"meta\">" + escapeHtml(d.reason || "") + "</div></div>").join("");
+      $("result-box").style.display = "none";
+      $("error-box").style.display = "block";
+      toast("上传失败：" + e.message);
+    }
+  }
+
+  async function createSample(kind) {
+    setBusy(true);
+    showPanel("running");
+    $("job-title").textContent = kind === "success" ? "正在生成成功样例…" : "正在生成拒绝样例…";
+    $("job-badge").textContent = "准备中";
+    $("job-badge").className = "badge queued";
+    try {
+      const resp = await fetch("/api/samples?kind=" + kind, { method: "POST" });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.message || ("HTTP " + resp.status));
+      toast(kind === "success" ? "成功样例任务已开始" : "拒绝样例任务已开始（预期失败）");
+      trackJob(data.job_id);
+      $("job-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      setBusy(false);
+      toast("样例任务创建失败：" + e.message);
+    }
+  }
+
+  $("upload-form").addEventListener("submit", submitUpload);
+  $("sample-success-btn").addEventListener("click", () => createSample("success"));
+  $("sample-reject-btn").addEventListener("click", () => createSample("reject"));
+
+  loadPackages();
+  // Periodically refresh history in case another client published a package.
+  setInterval(loadPackages, 15000);
+})();
+</script>
+</body>
+</html>
