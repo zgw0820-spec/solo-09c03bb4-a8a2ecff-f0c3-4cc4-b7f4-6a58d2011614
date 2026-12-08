@@ -157,14 +157,62 @@
     border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   a.link { color: var(--brand-dark); }
+  .hidden { display: none !important; }
+  .mode-switch {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0 4px;
+    background: #eef2fb; border: 1px solid var(--line); border-radius: 12px; padding: 5px;
+  }
+  .mode-tab {
+    border: 0; border-radius: 9px; padding: 10px 12px; font-size: 13.5px; font-weight: 700;
+    background: transparent; color: var(--muted); cursor: pointer; transition: all .15s;
+  }
+  .mode-tab.active { background: #fff; color: var(--brand-dark); box-shadow: 0 1px 4px rgba(20,35,80,.14); }
+  .mode-tab:disabled { cursor: not-allowed; opacity: .6; }
+  .auto-panel {
+    margin-top: 14px; border: 1px solid #cddcfa; background: #f7f9ff; border-radius: 12px; padding: 14px 16px 12px;
+  }
+  .auto-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 640px) { .auto-grid { grid-template-columns: 1fr; } }
+  .auto-panel input[type=text], .auto-panel input[type=number] {
+    width: 100%; font-size: 13.5px; padding: 9px 10px; border: 1px solid #b9c4dc;
+    border-radius: 10px; background: #fff; color: var(--ink);
+  }
+  .pool-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  @media (max-width: 640px) { .pool-summary { grid-template-columns: 1fr; } }
+  .pool-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+  .pool-card .pool-name { font-weight: 700; font-size: 13px; }
+  .pool-card .pool-range { font-family: var(--mono); color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+  .pool-bar { height: 8px; border-radius: 999px; background: #e3e9f6; overflow: hidden; display: flex; }
+  .pool-bar i { display: block; height: 100%; background: linear-gradient(90deg,#2f5fe0,#5b8cff); }
+  .pool-card .pool-meta { color: var(--muted); margin-top: 6px; font-size: 12px; }
+  .alloc-result { margin-top: 14px; border: 1px solid #bfe6d2; background: var(--ok-soft); border-radius: 12px; padding: 14px 16px; }
+  .alloc-title { font-weight: 800; color: var(--ok); font-size: 14.5px; margin-bottom: 10px; }
+  .alloc-line-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .alloc-file { font-family: var(--mono); font-weight: 700; font-size: 12.5px; color: var(--ok); min-width: 78px; }
+  .alloc-line-row code {
+    flex: 1 1 220px; background: #0f1b3d; color: #cdd9ff; border-radius: 8px; padding: 8px 12px;
+    font-size: 13px; word-break: break-all;
+  }
+  .copy-btn { cursor: pointer; }
+  .alloc-release-note {
+    margin-top: 10px; border: 1px solid #f3c4be; border-left: 4px solid var(--err);
+    background: #fff; border-radius: 8px; padding: 9px 12px; font-size: 13px; color: var(--err);
+  }
+  .conflict-box {
+    border: 1px solid #f0d9a8; border-left: 4px solid var(--warn); background: var(--warn-soft);
+    border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 13px;
+  }
+  .conflict-box .mono { display: block; margin-top: 4px; white-space: pre-wrap; word-break: break-all; }
+  td .line-code { display: inline-block; background: #f0f3fa; border-radius: 6px; padding: 2px 8px; font-size: 12px; }
 </style>
 </head>
 <body>
 <header class="hero">
   <div class="wrap">
     <h1>Rootless 容器卷权限迁移页</h1>
-    <p>把旧机 GNU tar 打出的 PAX 格式 <code>tar.gz</code> 连同两端的 <code>uid_map</code> / <code>gid_map</code> 上传，
-       按「旧机外层编号 → 容器内身份 → 新机外层编号」换算文件属主、属组，以及 PAX 访问 ACL / 默认 ACL 中的数字用户与组。</p>
+    <p>把旧机 GNU tar 打出的 PAX 格式 <code>tar.gz</code> 连同旧机 <code>uid_map</code> / <code>gid_map</code> 上传，
+       按「旧机外层编号 → 容器内身份 → 新机外层编号」换算文件属主、属组，以及 PAX 访问 ACL / 默认 ACL 中的数字用户与组。
+       新机映射可手动上传，也可由服务按目标主机空闲子 UID/GID 池<b>自动分配</b>连续号段，并直接给出 <code>/etc/subuid</code>、<code>/etc/subgid</code> 配置行。</p>
     <div class="chain">
       <span class="chip">归档内数字编号 <b>= 旧机外层 ID</b></span>
       <span>→ 旧 map 反查 →</span>
@@ -178,8 +226,8 @@
 <main class="wrap">
   <div class="grid two">
     <section class="card">
-      <h2><span class="step-no">1</span>上传归档与四份映射</h2>
-      <p class="sub">归档只含普通文件和目录；转换全程流式分块复制，大文件内存有界。地图文件为 <code>/proc/&lt;pid&gt;/uid_map</code> 三列格式。</p>
+      <h2><span class="step-no">1</span>上传旧包与源映射，选择新机映射方式</h2>
+      <p class="sub">归档只含普通文件和目录；转换全程流式分块复制，大文件内存有界。旧机地图为 <code>/proc/&lt;pid&gt;/uid_map</code> 三列格式。同一台目标主机接收多个卷时，可用自动分配为每个账号切出互不重叠的子 UID/GID 号段。</p>
 
       <form id="upload-form">
         <label class="field">
@@ -187,27 +235,62 @@
           <input type="file" id="archive" name="archive" accept=".tar.gz,.tgz,application/gzip" required>
         </label>
 
-        <div class="map-grid">
+        <div class="mode-switch" role="tablist" aria-label="新机映射方式">
+          <button type="button" class="mode-tab active" id="mode-tab-upload" data-mode="upload" role="tab" aria-selected="true">📄 手动上传新机地图</button>
+          <button type="button" class="mode-tab" id="mode-tab-auto" data-mode="auto" role="tab" aria-selected="false">🧮 自动分配子 UID/GID</button>
+        </div>
+
+        <div class="map-grid" style="margin-top:12px">
           <label class="field">
-            <span class="lab">旧机 uid_map</span>
+            <span class="lab">旧机 uid_map（源映射，两种方式都要）</span>
             <input type="file" id="old_uid_map" name="old_uid_map" accept=".map,.txt,text/plain" required>
           </label>
           <label class="field">
-            <span class="lab">旧机 gid_map</span>
+            <span class="lab">旧机 gid_map（源映射，两种方式都要）</span>
             <input type="file" id="old_gid_map" name="old_gid_map" accept=".map,.txt,text/plain" required>
           </label>
-          <label class="field">
-            <span class="lab">新机 uid_map</span>
-            <input type="file" id="new_uid_map" name="new_uid_map" accept=".map,.txt,text/plain" required>
+          <label class="field" id="new-uid-field">
+            <span class="lab">新机 uid_map（手动模式）</span>
+            <input type="file" id="new_uid_map" name="new_uid_map" accept=".map,.txt,text/plain">
           </label>
-          <label class="field">
-            <span class="lab">新机 gid_map</span>
-            <input type="file" id="new_gid_map" name="new_gid_map" accept=".map,.txt,text/plain" required>
+          <label class="field" id="new-gid-field">
+            <span class="lab">新机 gid_map（手动模式）</span>
+            <input type="file" id="new_gid_map" name="new_gid_map" accept=".map,.txt,text/plain">
           </label>
         </div>
 
-        <div class="fmt-box"># 每行：容器内起始  宿主机外层起始  长度；# 开头为注释
+        <div class="fmt-box" id="map-fmt-box"># 每行：容器内起始  宿主机外层起始  长度；# 开头为注释
 0 100000 65536</div>
+
+        <div class="auto-panel" id="auto-panel" hidden>
+          <div class="auto-grid">
+            <label class="field" style="margin:0">
+              <span class="lab">目标账号名 <span class="hint">（新宿主机 /etc/passwd 中的 rootless 账号）</span></span>
+              <input type="text" id="target-account" placeholder="例如 alice" autocomplete="off" maxlength="32">
+            </label>
+            <label class="field" style="margin:0">
+              <span class="lab">所需子编号数 <span class="hint">（第二个映射区间长度，常见 65536）</span></span>
+              <input type="number" id="sub-count" min="1" max="4294967295" step="1" value="65536">
+            </label>
+            <label class="field" style="margin:0">
+              <span class="lab">目标宿主 UID <span class="hint">（账号自身数字 UID，映射容器内 0）</span></span>
+              <input type="number" id="target-uid" min="0" max="4294967295" step="1" value="1000">
+            </label>
+            <label class="field" style="margin:0">
+              <span class="lab">目标宿主 GID <span class="hint">（账号主组数字 GID，映射容器内 0）</span></span>
+              <input type="number" id="target-gid" min="0" max="4294967295" step="1" value="1000">
+            </label>
+          </div>
+          <div class="fmt-box" style="margin-top:12px"># 服务据此生成新机地图（uid/gid 同形）：
+0 &lt;宿主UID/GID&gt; 1
+1 &lt;池内连续段起点&gt; &lt;所需子编号数&gt;
+# 并给出 /etc/subuid、/etc/subgid 行：&lt;账号&gt;:&lt;段起点&gt;:&lt;所需子编号数&gt;</div>
+          <p class="note">号段从 <b>Docker Compose</b> 配置的目标主机空闲池
+            <code>SUBUID_POOL_START/SIZE</code>、<code>SUBGID_POOL_START/SIZE</code> 中切分；
+            并发迁移时不同账号的同类号段由持久化台账加锁分配、绝不重叠。
+            同一账号再次迁卷沿用已生效映射；宿主 UID/GID 或数量变化会返回冲突；转换失败会自动释放本次新增号段。</p>
+          <div class="pool-summary" id="pool-summary"></div>
+        </div>
 
         <label class="field" style="margin-top:14px">
           <span class="lab">归档内数字编号所在空间</span>
@@ -216,13 +299,13 @@
             <option value="old_outer" selected>旧机宿主机外层编号（默认）：tar 在旧机宿主侧对卷目录打包，经 旧map→容器内→新map 两跳换算</option>
             <option value="inner">容器内编号：tar 在旧容器 / user namespace 内打包，直接经新机 map 换算到新机外层（旧 map 仅存档）</option>
           </select>
-          <span class="hint">绝大多数「在旧机上用 GNU tar 打包卷目录」的场景保持默认即可。</span>
+          <span class="hint">绝大多数「在旧机上用 GNU tar 打包卷目录」的场景保持默认即可；自动分配模式下新机 map 由上方号段生成。</span>
         </label>
 
         <div style="margin-top:16px">
           <button class="btn btn-primary" id="submit-btn" type="submit">开始整包转换</button>
         </div>
-        <p class="note">转换在后台任务中进行；整包转换并回读校验通过后，才会原子替换「最新包」下载文件。遇到无法映射的身份会整体拒绝，并指出路径与编号，上一份包仍可下载。</p>
+        <p class="note">转换在后台任务中进行；整包转换并回读校验通过后，才会原子替换「最新包」下载文件，自动分配的号段也在此时转为已生效并提供 subuid/subgid 配置行。遇到无法映射的身份会整体拒绝，并指出路径与编号，上一份包仍可下载。</p>
       </form>
     </section>
 
@@ -257,6 +340,23 @@
             <a class="btn btn-ok btn-sm" id="dl-latest" href="/download/latest" download>⬇ 下载最新整包 latest.tar.gz</a>
             <a class="btn btn-primary btn-sm" id="dl-job" href="#" download>⬇ 下载本任务整包</a>
           </div>
+          <div class="alloc-result" id="allocation-box" hidden>
+            <div class="alloc-title">🧮 自动分配已生效：请把下面两行追加到目标主机的 /etc/subuid 与 /etc/subgid</div>
+            <div class="alloc-line-row">
+              <span class="alloc-file">/etc/subuid</span>
+              <code id="alloc-subuid-line"></code>
+              <button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy="alloc-subuid-line">复制</button>
+              <a class="btn btn-ok btn-sm" id="dl-subuid" href="#" download="subuid">下载 subuid</a>
+            </div>
+            <div class="alloc-line-row">
+              <span class="alloc-file">/etc/subgid</span>
+              <code id="alloc-subgid-line"></code>
+              <button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy="alloc-subgid-line">复制</button>
+              <a class="btn btn-ok btn-sm" id="dl-subgid" href="#" download="subgid">下载 subgid</a>
+            </div>
+            <dl class="kv" id="alloc-kv"></dl>
+            <p class="note" id="alloc-note"></p>
+          </div>
           <p class="note" id="result-note"></p>
         </div>
 
@@ -285,6 +385,27 @@
     </div>
   </section>
 
+  <section class="card" style="margin-top:20px">
+    <h2>已生效的子 UID/GID 分配台账</h2>
+    <p class="sub">自动分配记录持久化在数据卷 <code>allocations/allocations.json</code>；服务重启后仍可在此查询。不同账号的同类号段由锁与台账保证不重叠；同一账号、同一宿主 UID/GID 与数量再次迁卷时沿用原映射。</p>
+    <div class="pool-summary" id="alloc-pools" style="grid-template-columns:1fr 1fr; margin-bottom:14px"></div>
+    <div style="overflow-x:auto">
+      <table class="history">
+        <thead>
+          <tr>
+            <th>目标账号</th><th>宿主 UID/GID</th><th>子编号数</th>
+            <th>子 UID 连续段</th><th>子 GID 连续段</th>
+            <th>/etc/subuid 行</th><th>/etc/subgid 行</th><th>状态 / 任务</th>
+          </tr>
+        </thead>
+        <tbody id="allocations-body">
+          <tr><td colspan="8" class="empty">还没有自动分配记录。在上方选择「自动分配子 UID/GID」并完成一次转换后，这里会显示已生效号段。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">部署时请把 <code>docker-compose.yml</code> 中的 <code>SUBUID_POOL_START/SIZE</code>、<code>SUBGID_POOL_START/SIZE</code> 配置为目标主机当前<b>空闲</b>的池范围（对照 <code>/etc/subuid</code>、<code>/etc/subgid</code> 中已有条目）。本页只负责规划与台账，不会直接改写目标主机文件；转换成功后请用上方配置行更新目标主机。</p>
+  </section>
+
   <section class="card usage" style="margin-top:20px">
     <h2>下载后如何还原到新宿主机的 rootless 卷</h2>
     <p class="sub">输出包中的数字属主/属组与 ACL 编号已经是<b>新机外层 ID</b>（即新宿主机文件系统上卷目录的实际属主空间）。在新宿主机上把包还原进对应 rootless 卷的 <code>_data</code> 目录即可，新容器的 uid_map/gid_map 会把它们呈现为原来的容器内身份。</p>
@@ -311,6 +432,8 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
   let activeJobId = null;
   let activePoll = null;
   let pollGeneration = 0;
+  let mapMode = "upload";
+  let allocationsCache = null;
 
   const FIELD_LABELS = {
     uid: "数字属主 uid",
@@ -354,9 +477,111 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
     $("submit-btn").disabled = busy;
     $("sample-success-btn").disabled = busy;
     $("sample-reject-btn").disabled = busy;
+    document.querySelectorAll(".mode-tab").forEach((b) => { b.disabled = busy; });
     $("submit-btn").innerHTML = busy
       ? '<span class="spin"></span> 转换进行中…'
       : "开始整包转换";
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext !== false) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* fall through to legacy path */ }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function poolCardHtml(p) {
+    const pct = p.size ? Math.min(100, (p.used_ids / p.size) * 100) : 0;
+    return '<div class="pool-card">' +
+      '<div class="pool-name">' + escapeHtml(p.label) + "</div>" +
+      '<div class="pool-range">[' + p.start + ", " + (p.end - 1) + "] · 容量 " + p.size + "</div>" +
+      '<div class="pool-bar"><i style="width:' + pct.toFixed(2) + '%"></i></div>' +
+      '<div class="pool-meta">已分配 <b>' + p.used_ids + "</b> · 空闲 " + p.free_ids +
+      " · 最大连续空闲段 <b>" + p.largest_free_gap + "</b></div>" +
+      "</div>";
+  }
+
+  function renderPoolSummary(pools, targetEl) {
+    if (!targetEl) return;
+    targetEl.innerHTML = (pools || []).map(poolCardHtml).join("");
+  }
+
+  function renderAllocations(data) {
+    allocationsCache = data;
+    const pools = data.pools || [];
+    renderPoolSummary(pools, $("alloc-pools"));
+    renderPoolSummary(pools, $("pool-summary"));
+    const body = $("allocations-body");
+    const allocs = data.allocations || [];
+    if (!allocs.length) {
+      body.innerHTML = '<tr><td colspan="8" class="empty">还没有自动分配记录。在上方选择「自动分配子 UID/GID」并完成一次转换后，这里会显示已生效号段。</td></tr>';
+      return;
+    }
+    body.innerHTML = allocs.map((a) => {
+      const seg = (s) => s ? "[" + s.start + ", " + s.end + ") ×" + s.length : "—";
+      const statusBadge = a.status === "active"
+        ? '<span class="badge succeeded">已生效</span>'
+        : '<span class="badge running">预留中</span>';
+      const jobShort = a.last_job_id ? a.last_job_id.slice(0, 8) : (a.job_id ? a.job_id.slice(0, 8) : "—");
+      const lineCell = (line) =>
+        '<span class="line-code mono">' + escapeHtml(line) + "</span> " +
+        '<button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-text="' +
+        escapeHtml(line) + '" style="padding:2px 8px">复制</button>';
+      return "<tr>" +
+        "<td><b>" + escapeHtml(a.account) + "</b>" +
+          (a.reuse_count ? ' <span class="pill">复用×' + a.reuse_count + "</span>" : "") + "</td>" +
+        '<td class="mono">' + a.host_uid + " / " + a.host_gid + "</td>" +
+        '<td class="mono">' + a.sub_count + "</td>" +
+        '<td class="mono">' + seg(a.uid_segment) + "</td>" +
+        '<td class="mono">' + seg(a.gid_segment) + "</td>" +
+        "<td>" + lineCell(a.subuid_line) + "</td>" +
+        "<td>" + lineCell(a.subgid_line) + "</td>" +
+        "<td>" + statusBadge + '<div class="muted mono" style="font-size:11.5px">' +
+          fmtTime(a.committed_at || a.created_at) + " · " + jobShort + "</div></td>" +
+        "</tr>";
+    }).join("");
+  }
+
+  async function loadAllocations() {
+    try {
+      const resp = await fetch("/api/allocations");
+      if (!resp.ok) return;
+      renderAllocations(await resp.json());
+    } catch (e) { /* ledger panel is non-critical */ }
+  }
+
+  function switchMapMode(mode) {
+    mapMode = mode;
+    document.querySelectorAll(".mode-tab").forEach((b) => {
+      const active = b.dataset.mode === mode;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    const auto = mode === "auto";
+    $("auto-panel").hidden = !auto;
+    $("new-uid-field").classList.toggle("hidden", auto);
+    $("new-gid-field").classList.toggle("hidden", auto);
+    $("map-fmt-box").textContent = auto
+      ? "# 自动模式无需上传新机地图：服务按账号与池配置生成\n" +
+        "0 <宿主UID> 1\n" +
+        "1 <池内段起点> <所需子编号数>"
+      : "# 每行：容器内起始  宿主机外层起始  长度；# 开头为注释\n0 100000 65536";
+    if (auto) loadAllocations();
   }
 
   function showPanel(kind) {
@@ -400,20 +625,32 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
       $("dl-latest").href = job.result.latest_url;
       $("dl-job").href = job.result.download_url;
       $("dl-job").setAttribute("download", job.result.download_filename || "");
+      renderAllocationResult(job.result);
       $("result-note").innerHTML =
         "整包已通过回读校验并原子发布。输出大小 <b>" + fmtBytes(job.result.size) +
         "</b>，ACL 数字条目换算 <b>" + ((job.result.stats || {}).acl_ids_remapped || 0) +
         "</b> 个。<code>latest.tar.gz</code> 已替换为本包；本任务独立包仍保留。";
       setBusy(false);
       loadPackages();
+      loadAllocations();
     } else if (job.status === "failed") {
       $("result-box").style.display = "none";
+      $("allocation-box").hidden = true;
       $("error-box").style.display = "block";
       const err = job.error || {};
       $("err-code").textContent = "转换被拒绝：" + (err.code || "error");
       $("err-message").textContent = err.message || "未知错误";
       const details = err.details || [];
-      $("err-details").innerHTML = details.length
+      const allocExtra = allocationErrorHtml(err);
+      const releaseNote = (job.allocation_event === "released" && job.allocation)
+        ? '<div class="alloc-release-note">↩ 本次为账号 <b>' +
+          escapeHtml(job.allocation.account || "") +
+          "</b> 新预留的子 UID/GID 号段（" +
+          escapeHtml((job.allocation.subuid_line || "")) + "；" +
+          escapeHtml((job.allocation.subgid_line || "")) +
+          "）已随转换失败<b>自动释放</b>，不会占用池空间；修正后重新提交即可再次分配。</div>"
+        : "";
+      $("err-details").innerHTML = allocExtra + releaseNote + (details.length
         ? details.map((d) => {
             const field = FIELD_LABELS[d.field] || d.field || "身份字段";
             return '<div class="detail-item">' +
@@ -429,14 +666,82 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
               (d.reason ? '<div class="meta">原因：' + escapeHtml(d.reason) + "</div>" : "") +
               "</div>";
           }).join("")
-        : '<div class="detail-item"><div class="meta">没有更细的结构化定位信息。</div></div>';
+        : '<div class="detail-item"><div class="meta">没有更细的结构化定位信息。</div></div>');
       setBusy(false);
       loadPackages();
+      loadAllocations();
     } else {
       $("result-box").style.display = "none";
+      $("allocation-box").hidden = true;
       $("error-box").style.display = "none";
       setBusy(true);
     }
+  }
+
+  function renderAllocationResult(result) {
+    const a = result && result.allocation;
+    const box = $("allocation-box");
+    if (!a) { box.hidden = true; return; }
+    box.hidden = false;
+    $("alloc-subuid-line").textContent = a.subuid_line || "";
+    $("alloc-subgid-line").textContent = a.subgid_line || "";
+    $("dl-subuid").href = result.subuid_download_url || "#";
+    $("dl-subgid").href = result.subgid_download_url || "#";
+    const segText = (s) => s ? "[" + s.start + ", " + s.end + ")，长度 " + s.length : "—";
+    const reuse = a.reused
+      ? '<span class="badge" style="background:#e8ebf3;color:#46536e">沿用已有映射（未新分配号段）</span>'
+      : '<span class="badge succeeded">本次新分配并已生效</span>';
+    $("alloc-kv").innerHTML =
+      "<dt>目标账号</dt><dd><b>" + escapeHtml(a.account) + "</b></dd>" +
+      "<dt>宿主 UID/GID</dt><dd class='mono'>" + a.host_uid + " / " + a.host_gid + "</dd>" +
+      "<dt>子 UID 段</dt><dd class='mono'>" + escapeHtml(segText(a.uid_segment)) + "</dd>" +
+      "<dt>子 GID 段</dt><dd class='mono'>" + escapeHtml(segText(a.gid_segment)) + "</dd>" +
+      "<dt>分配方式</dt><dd>" + reuse + "</dd>";
+    $("alloc-note").textContent =
+      "配置行已随本任务包一起持久化，可随时通过上方下载按钮或历史任务获取；" +
+      "请在目标主机执行（示例）：echo '" + (a.subuid_line || "") + "' >> /etc/subuid，" +
+      "echo '" + (a.subgid_line || "") + "' >> /etc/subgid，然后重建/启动 rootless 卷容器使新映射生效。";
+  }
+
+  function allocationErrorHtml(err) {
+    const code = err.code || "";
+    if (code !== "allocation_conflict" && code !== "allocation_in_progress" &&
+        code !== "subpool_exhausted" && code !== "allocation_request_invalid") {
+      return "";
+    }
+    const d = (err.details || [])[0] || {};
+    let body = "";
+    if (code === "allocation_conflict" && d.mismatches) {
+      const labels = { host_uid: "宿主 UID", host_gid: "宿主 GID", sub_count: "所需子编号数" };
+      const rows = Object.keys(d.mismatches).map((k) => {
+        const m = d.mismatches[k] || {};
+        return "<tr><td>" + (labels[k] || k) + "</td><td class='mono'>已生效：" +
+          escapeHtml(String(m.existing)) + "</td><td class='mono'>本次填写：" +
+          escapeHtml(String(m.requested)) + "</td></tr>";
+      }).join("");
+      body = '<div class="conflict-box"><b>账号 ' + escapeHtml(d.account || "") +
+        ' 已存在不同参数的分配，不能重复分配：</b>' +
+        '<table class="history" style="margin-top:6px"><thead><tr><th>参数</th><th>已生效映射</th><th>本次请求</th></tr></thead>' +
+        "<tbody>" + rows + "</tbody></table>" +
+        (d.existing && d.existing.subuid_line
+          ? '<span class="mono">已有配置行：' + escapeHtml(d.existing.subuid_line) +
+            " ｜ " + escapeHtml(d.existing.subgid_line) + "</span>"
+          : "") + "</div>";
+    } else if (code === "subpool_exhausted") {
+      body = '<div class="conflict-box"><b>' + escapeHtml(d.pool_label || d.pool || "子号池") +
+        " 空间不足：</b>请求长度 " + escapeHtml(String(d.requested)) + "，池范围 [" +
+        escapeHtml(String(d.start)) + ", " + escapeHtml(String(d.end)) +
+        ")，当前最大连续空闲段仅 " + escapeHtml(String(d.largest_free_gap)) +
+        "。请减小所需子编号数，或调整 docker-compose.yml 中对应的 " +
+        (d.pool === "subgid" ? "SUBGID_POOL_" : "SUBUID_POOL_") +
+        "START/SIZE 后重启服务。</div>";
+    } else if (code === "allocation_in_progress") {
+      body = '<div class="conflict-box">该账号已有一个迁移任务正在进行，号段处于预留状态；' +
+        "请等待当前任务结束（成功生效或失败释放）后再提交同一账号。</div>";
+    } else if (code === "allocation_request_invalid") {
+      body = '<div class="conflict-box">自动分配参数无效：' + escapeHtml(d.reason || "请检查账号名与 UID/GID/数量。") + "</div>";
+    }
+    return body;
   }
 
   function trackJob(jobId) {
@@ -494,25 +799,67 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
     } catch (e) { /* history is non-critical */ }
   }
 
-  async function submitUpload(ev) {
-    ev.preventDefault();
-    const fields = ["archive", "old_uid_map", "old_gid_map", "new_uid_map", "new_gid_map"];
-    for (const id of fields) {
-      if (!$(id).files || !$(id).files.length) {
-        toast("请先选择：" + $(id).closest("label").querySelector(".lab").textContent.split("（")[0]);
-        return;
+  function requireFile(id, label) {
+    if (!$(id).files || !$(id).files.length) {
+      toast("请先选择：" + label);
+      return false;
+    }
+    return true;
+  }
+
+  function readAutoForm() {
+    const account = $("target-account").value.trim();
+    const uid = $("target-uid").value.trim();
+    const gid = $("target-gid").value.trim();
+    const count = $("sub-count").value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9._-]{0,31}$/.test(account)) {
+      toast("目标账号名需以字母或下划线开头，仅含字母/数字/点/连字符/下划线（≤32）");
+      return null;
+    }
+    for (const [label, value] of [["宿主 UID", uid], ["宿主 GID", gid]]) {
+      if (!/^\d+$/.test(value) || Number(value) > 4294967295) {
+        toast(label + " 必须是 0–4294967295 的整数");
+        return null;
       }
     }
+    if (!/^\d+$/.test(count) || Number(count) < 1 || Number(count) > 4294967295) {
+      toast("所需子编号数必须是 ≥ 1 的整数（常见 65536）");
+      return null;
+    }
+    return { account, uid, gid, count };
+  }
+
+  async function submitUpload(ev) {
+    ev.preventDefault();
+    if ($("submit-btn").disabled) return;
+    if (!requireFile("archive", "旧机 PAX tar.gz 归档")) return;
+    if (!requireFile("old_uid_map", "旧机 uid_map")) return;
+    if (!requireFile("old_gid_map", "旧机 gid_map")) return;
+
     const fd = new FormData();
     fd.append("archive", $("archive").files[0]);
     fd.append("old_uid_map", $("old_uid_map").files[0]);
     fd.append("old_gid_map", $("old_gid_map").files[0]);
-    fd.append("new_uid_map", $("new_uid_map").files[0]);
-    fd.append("new_gid_map", $("new_gid_map").files[0]);
     fd.append("id_space", $("id-space").value);
 
+    if (mapMode === "upload") {
+      if (!requireFile("new_uid_map", "新机 uid_map")) return;
+      if (!requireFile("new_gid_map", "新机 gid_map")) return;
+      fd.append("new_map_mode", "upload");
+      fd.append("new_uid_map", $("new_uid_map").files[0]);
+      fd.append("new_gid_map", $("new_gid_map").files[0]);
+    } else {
+      const auto = readAutoForm();
+      if (!auto) return;
+      fd.append("new_map_mode", "auto");
+      fd.append("target_account", auto.account);
+      fd.append("target_uid", auto.uid);
+      fd.append("target_gid", auto.gid);
+      fd.append("sub_id_count", auto.count);
+    }
+
     showPanel("running");
-    $("job-title").textContent = "正在上传…";
+    $("job-title").textContent = mapMode === "auto" ? "正在自动分配号段并上传…" : "正在上传…";
     $("job-badge").textContent = "上传中";
     $("job-badge").className = "badge running";
     setBusy(true);
@@ -528,15 +875,23 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
     } catch (e) {
       setBusy(false);
       showPanel("failed");
-      $("err-code").textContent = "上传被拒绝";
-      $("err-message").textContent = e.message;
-      const details = (e.data && e.data.details) || [];
-      $("err-details").innerHTML = details.map((d) =>
-        '<div class="detail-item"><div class="path">' + escapeHtml(d.field || "请求") +
-        "</div><div class=\"meta\">" + escapeHtml(d.reason || "") + "</div></div>").join("");
       $("result-box").style.display = "none";
+      $("allocation-box").hidden = true;
       $("error-box").style.display = "block";
+      const err = (e.data && e.data) || { code: "request_failed", message: e.message, details: [] };
+      $("err-code").textContent = "上传被拒绝：" + (err.code || "error");
+      $("err-message").textContent = err.message || e.message;
+      const allocExtra = allocationErrorHtml(err);
+      const details = err.details || [];
+      $("err-details").innerHTML = allocExtra + (details.length
+        ? details.map((d) =>
+            '<div class="detail-item"><div class="path">' +
+            escapeHtml(d.field || "请求") + "</div>" +
+            '<div class="meta">' + escapeHtml(d.reason || d.pool_label || "") +
+              (d.pool ? "（池：" + escapeHtml(d.pool) + "）" : "") + "</div></div>").join("")
+        : '<div class="detail-item"><div class="meta">没有更细的结构化定位信息。</div></div>');
       toast("上传失败：" + e.message);
+      loadAllocations();
     }
   }
 
@@ -562,10 +917,35 @@ sudo tar --numeric-owner --acls --xattrs -xzf rootless-volume-migrated.tar.gz -C
   $("upload-form").addEventListener("submit", submitUpload);
   $("sample-success-btn").addEventListener("click", () => createSample("success"));
   $("sample-reject-btn").addEventListener("click", () => createSample("reject"));
+  document.querySelectorAll(".mode-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      switchMapMode(btn.dataset.mode);
+    });
+  });
+  // Delegated copy buttons: result lines and ledger rows carry text/target.
+  document.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".copy-btn");
+    if (!btn) return;
+    let text = "";
+    if (btn.dataset.copy) {
+      const target = $(btn.dataset.copy);
+      text = target ? target.textContent : "";
+    } else if (btn.dataset.copyText != null) {
+      text = btn.dataset.copyText;
+    }
+    if (!text) return;
+    const ok = await copyText(text);
+    toast(ok ? "已复制：" + text : "复制失败，请手动选择文本复制", ok ? 2200 : 4000);
+  });
 
+  switchMapMode("upload");
   loadPackages();
-  // Periodically refresh history in case another client published a package.
+  loadAllocations();
+  // Periodically refresh history and the allocation ledger in case another
+  // client (or a concurrent migration) published state.
   setInterval(loadPackages, 15000);
+  setInterval(loadAllocations, 10000);
 })();
 </script>
 </body>

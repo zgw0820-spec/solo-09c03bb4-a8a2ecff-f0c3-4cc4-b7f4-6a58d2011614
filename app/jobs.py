@@ -39,6 +39,7 @@ from .maps import (
     MapSet,
     build_bridge,
 )
+from .suballoc import AllocationStore, AllocationTicket
 
 log = logging.getLogger("migration.jobs")
 
@@ -62,6 +63,8 @@ class Job:
     bytes_copied: int = 0
     error: dict[str, Any] | None = None
     result: dict[str, Any] | None = None
+    allocation: dict[str, Any] | None = None
+    allocation_event: str | None = None  # reserved | committed | released | reused
     started_at: float | None = None
     finished_at: float | None = None
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -91,6 +94,8 @@ class Job:
                 },
                 "error": self.error,
                 "result": self.result,
+                "allocation": self.allocation,
+                "allocation_event": self.allocation_event,
             }
 
 
@@ -114,12 +119,17 @@ def download_filename_for(source_filename: str) -> str:
 
 
 class JobManager:
-    def __init__(self, data_dir: str | Path):
+    def __init__(
+        self,
+        data_dir: str | Path,
+        allocator: AllocationStore | None = None,
+    ):
         self.data_dir = Path(data_dir)
         self.jobs_dir = self.data_dir / "jobs"
         self.packages_dir = self.data_dir / "packages"
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.packages_dir.mkdir(parents=True, exist_ok=True)
+        self.allocator = allocator or AllocationStore(self.data_dir / "allocations")
         self._jobs: dict[str, Job] = {}
         self._dict_lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="migrate-job")
@@ -163,9 +173,17 @@ class JobManager:
         archive_path: str | Path,
         maps: MapSet,
         id_space: str = ID_SPACE_OLD_OUTER,
+        ticket: AllocationTicket | None = None,
     ) -> None:
         job.update(status="queued")
-        self._pool.submit(self._run_job, job, Path(archive_path), maps, id_space)
+        if ticket is not None:
+            job.update(
+                allocation=ticket.preview(),
+                allocation_event="reserved" if ticket.newly_allocated else "reused",
+            )
+        self._pool.submit(
+            self._run_job, job, Path(archive_path), maps, id_space, ticket
+        )
 
     def shutdown(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
@@ -177,11 +195,14 @@ class JobManager:
         archive_path: Path,
         maps: MapSet,
         id_space: str = ID_SPACE_OLD_OUTER,
+        ticket: AllocationTicket | None = None,
     ) -> None:
         job.update(status="running", started_at=time.time(), progress=0.0, current="准备转换")
         self._write_job_json(job)
         bridge = build_bridge(maps, id_space)
         tmp_output = job.dir / "result.tar.gz.tmp"
+        allocation_payload: dict[str, Any] | None = None
+        allocation_committed = False
         try:
             if tmp_output.exists():
                 tmp_output.unlink()
@@ -209,6 +230,18 @@ class JobManager:
             package_path = self.packages_dir / package_name
             os.replace(tmp_output, package_path)  # same filesystem
 
+            # Conversion succeeded: make the auto-allocated segments effective
+            # in the persistent ledger.  For a reused active assignment this
+            # just refreshes the last job pointer.
+            if ticket is not None:
+                allocation_payload = self.allocator.commit(ticket, job_id=job.id)
+                allocation_committed = True
+                # Expose the ticket-level reuse flag to the UI/API consumers
+                # (the ledger record itself only tracks reuse_count).
+                allocation_payload["reused"] = not ticket.newly_allocated
+                allocation_payload["newly_allocated"] = ticket.newly_allocated
+                job.update(allocation=allocation_payload, allocation_event="committed")
+
             download_name = download_filename_for(job.source_filename)
             package_meta = {
                 "job_id": job.id,
@@ -221,6 +254,7 @@ class JobManager:
                 "id_space": id_space,
                 "stats": asdict(stats),
                 "maps": maps.describe(),
+                "allocation": allocation_payload,
             }
             _atomic_json(self.packages_dir / f"{job.id}.json", package_meta)
 
@@ -252,6 +286,10 @@ class JobManager:
                 "size": package_meta["size"],
                 "stats": package_meta["stats"],
             }
+            if allocation_payload is not None:
+                result["allocation"] = allocation_payload
+                result["subuid_download_url"] = f"/download/jobs/{job.id}/subuid"
+                result["subgid_download_url"] = f"/download/jobs/{job.id}/subgid"
             job.update(
                 status="succeeded",
                 progress=1.0,
@@ -260,11 +298,13 @@ class JobManager:
                 result=result,
             )
             log.info(
-                "job %s succeeded: %s members, %s bytes payload, %s ACL ids",
+                "job %s succeeded: %s members, %s bytes payload, %s ACL ids%s",
                 job.id, stats.members, stats.bytes_copied, stats.acl_ids_remapped,
+                f", account {ticket.account} segments committed" if ticket else "",
             )
         except MigrationError as exc:
             log.warning("job %s rejected: %s", job.id, exc.code)
+            self._release_ticket_after_failure(job, ticket, allocation_committed)
             job.update(
                 status="failed",
                 error=exc.to_dict(),
@@ -274,6 +314,7 @@ class JobManager:
             self._unlink_quiet(tmp_output)
         except Exception as exc:  # noqa: BLE001 - record any crash for the UI
             log.exception("job %s crashed", job.id)
+            self._release_ticket_after_failure(job, ticket, allocation_committed)
             job.update(
                 status="failed",
                 error={
@@ -287,6 +328,33 @@ class JobManager:
             self._unlink_quiet(tmp_output)
         finally:
             self._write_job_json(job)
+
+    def _release_ticket_after_failure(
+        self,
+        job: Job,
+        ticket: AllocationTicket | None,
+        committed: bool,
+    ) -> None:
+        """Free segments newly reserved by this job when conversion failed.
+
+        Reused active assignments stay in the ledger (their mapping remains
+        effective for the account).
+        """
+        if ticket is None or committed:
+            return
+        try:
+            released = self.allocator.release(ticket)
+        except Exception:  # noqa: BLE001 - release failure must not mask the job error
+            log.exception("job %s: allocation release failed for %s", job.id, ticket.account)
+            return
+        if released:
+            log.info(
+                "job %s failed: released provisional sub-id segments for account %s",
+                job.id, ticket.account,
+            )
+            preview = dict(job.allocation or ticket.preview())
+            preview["status"] = "released"
+            job.update(allocation=preview, allocation_event="released")
 
     # ------------------------------------------------------------- persistence
     def _write_job_json(self, job: Job) -> None:
@@ -329,6 +397,8 @@ class JobManager:
                     bytes_copied=data.get("stats", {}).get("bytes_copied", 0),
                     error=data.get("error"),
                     result=data.get("result"),
+                    allocation=data.get("allocation"),
+                    allocation_event=data.get("allocation_event"),
                     started_at=data.get("started_at"),
                     finished_at=data.get("finished_at"),
                 )

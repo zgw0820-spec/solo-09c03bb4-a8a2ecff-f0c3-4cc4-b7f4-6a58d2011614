@@ -13,6 +13,18 @@ services:
     environment:
       MIGRATE_DATA_DIR: /data
       TZ: Asia/Shanghai
+      # 目标宿主机上【当前空闲】的子 UID / 子 GID 池（半开区间
+      # [START, START+SIZE)）。自动分配只会从这两个池里切连续号段，
+      # 并把已分配段持久化在命名卷中；不同账号的同类号段保证不重叠。
+      # 上线前请按目标主机 /etc/subuid、/etc/subgid 与已有账号占用
+      # 改成真正空闲的范围；也可用宿主机 shell 环境或 .env 覆盖，例如：
+      #   SUBUID_POOL_START=100000 SUBUID_POOL_SIZE=655360 \
+      #   SUBGID_POOL_START=200000 SUBGID_POOL_SIZE=655360 \
+      #   docker compose up -d
+      SUBUID_POOL_START: "${SUBUID_POOL_START:-100000}"
+      SUBUID_POOL_SIZE: "${SUBUID_POOL_SIZE:-1048576}"
+      SUBGID_POOL_START: "${SUBGID_POOL_START:-200000}"
+      SUBGID_POOL_SIZE: "${SUBGID_POOL_SIZE:-1048576}"
     volumes:
       - migrate-data:/data
     healthcheck:

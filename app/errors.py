@@ -98,3 +98,59 @@ class JobNotFound(MigrationError):
 
     def __init__(self, job_id: str):
         super().__init__(f"任务不存在: {job_id}", details=[{"job_id": job_id}])
+
+
+class AllocationRequestError(MigrationError):
+    """Auto-allocation form fields are missing or invalid."""
+
+    code = "allocation_request_invalid"
+
+
+class AllocationConflict(MigrationError):
+    """A known account re-migrates with different UID/GID/count."""
+
+    code = "allocation_conflict"
+    http_status = 409
+
+
+class AllocationInProgress(MigrationError):
+    """The same account already has a reservation being converted."""
+
+    code = "allocation_in_progress"
+    http_status = 409
+
+
+class SubPoolExhausted(MigrationError):
+    """A configured sub-UID/sub-GID pool has no long enough free segment."""
+
+    code = "subpool_exhausted"
+    http_status = 409
+
+    def __init__(
+        self,
+        *,
+        pool: str,
+        pool_label: str,
+        start: int,
+        size: int,
+        requested: int,
+        largest_gap: int,
+    ):
+        self.pool = pool
+        msg = (
+            f"{pool_label} 中找不到长度为 {requested} 的连续空闲号段"
+            f"（池范围 [{start}, {start + size})，当前最大空闲段仅 {largest_gap}）。"
+            f"请减小「所需子编号数」，或在 docker-compose.yml 中扩大 "
+            f"{'SUBUID_POOL_SIZE' if pool == 'subuid' else 'SUBGID_POOL_SIZE'} "
+            f"/ 调整池起始编号后重启服务。"
+        )
+        detail = {
+            "pool": pool,
+            "pool_label": pool_label,
+            "start": start,
+            "size": size,
+            "end": start + size,
+            "requested": requested,
+            "largest_free_gap": largest_gap,
+        }
+        super().__init__(msg, details=[detail])
